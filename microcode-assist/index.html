@@ -1,0 +1,609 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>The empty Vec that cost 250 cycles a row</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: a single plain reading column; code and tables scroll inside it. */
+  :root {
+    --bg:     #FFFFFF;
+    --text:   #1C1C1C;
+    --muted:  #6B6B6B;
+    --line:   #E6E6E6;
+    --code:   #F6F6F4;
+    --link:   #1F5FA8;
+
+    --body: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg:     #161616;
+      --text:   #E4E4E2;
+      --muted:  #9A9A98;
+      --line:   #2C2C2C;
+      --code:   #1F1F1F;
+      --link:   #8AB8EE;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg:     #161616;
+    --text:   #E4E4E2;
+    --muted:  #9A9A98;
+    --line:   #2C2C2C;
+    --code:   #1F1F1F;
+    --link:   #8AB8EE;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--body);
+    font-size: 19px;
+    line-height: 1.65;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 4rem 6rem;
+  }
+  article {
+    max-width: 38rem;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+  article > * { min-width: 0; margin: 0; }
+
+  h1 {
+    font-size: 2.1rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  .meta { color: var(--muted); font-size: 0.85rem; margin-top: -0.5rem; }
+  h2 {
+    font-size: 1.3rem;
+    font-weight: 600;
+    line-height: 1.3;
+    text-wrap: balance;
+    margin-top: 1.75rem;
+  }
+  h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin-top: 0.5rem;
+  }
+
+  a { color: var(--link); text-underline-offset: 2px; text-decoration-thickness: 1px; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+  code { font-family: var(--mono); font-size: 0.82em; }
+  p code, td code, li code {
+    background: var(--code);
+    padding: 0.1em 0.3em;
+    border-radius: 3px;
+  }
+  pre {
+    background: var(--code);
+    border-radius: 6px;
+    padding: 1rem 1.1rem;
+    overflow-x: auto;
+    line-height: 1.55;
+  }
+  pre code { font-size: 0.8rem; }
+  .cm { color: var(--muted); }
+  .hl { font-weight: 500; }
+
+  .codebox { position: relative; }
+  .codebox pre { padding-right: 4rem; }
+  .copy {
+    position: absolute; top: 0.55rem; right: 0.55rem;
+    font: 0.72rem var(--mono);
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0.2rem 0.5rem;
+    cursor: pointer;
+  }
+  .copy:hover { color: var(--text); }
+
+  .tbl { overflow-x: auto; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.88rem;
+    font-variant-numeric: tabular-nums;
+  }
+  caption {
+    caption-side: bottom;
+    text-align: left;
+    color: var(--muted);
+    font-size: 0.82rem;
+    padding-top: 0.5rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 0.45rem 1rem 0.45rem 0;
+    border-bottom: 1px solid var(--line);
+    vertical-align: baseline;
+  }
+  th { font-weight: 600; }
+  th.num, td.num { text-align: right; padding-right: 0; white-space: nowrap; }
+  td.slow { font-weight: 600; }
+
+  .aside { color: var(--muted); font-size: 0.92rem; }
+
+  nav.toc {
+    font-size: 1em;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    padding-block: 0.9rem;
+  }
+  nav.toc p { font-weight: 600; margin: 0 0 0.5rem; }
+  nav.toc ol { margin: 0; padding-left: 1.4rem; display: flex; flex-direction: column; gap: 0.3rem; }
+  nav.toc a { text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  nav.toc .has-code { color: var(--muted); font-size: 0.85em; }
+  h2[id] { scroll-margin-top: 1.5rem; }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+  footer {
+    margin-top: 2rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  @media (max-width: 640px) {
+    body { font-size: 17.5px; padding-block: 2.5rem 4rem; }
+    h1 { font-size: 1.75rem; }
+  }
+</style>
+
+<article>
+
+  <h1>The empty Vec that cost 250 cycles a row</h1>
+  <p class="meta">Measured on an AMD Ryzen 7 9700X (Zen 5), glibc 2.44, Arch Linux.
+    Controls: Intel Core Ultra 7 155H, Apple M4.</p>
+
+  <nav class="toc" aria-label="Contents">
+    <p>Contents</p>
+    <ol>
+      <li><a href="#empty-to-load">How an empty comparison becomes a memory load</a></li>
+      <li><a href="#page-not-pointer">It's the page, not the pointer</a> <span class="has-code">&middot; C code</span></li>
+      <li><a href="#what-the-cpu-does">What the CPU is doing</a> <span class="has-code">&middot; perf commands</span></li>
+      <li><a href="#the-fix">The fix</a></li>
+      <li><a href="#prior-work">Prior work and what I didn't check</a></li>
+      <li><a href="#reproduce">Reproduce it in Rust</a> <span class="has-code">&middot; Rust code</span></li>
+    </ol>
+  </nav>
+
+  <p>Comparing a string against an empty prefix should cost nothing. On a Zen&nbsp;5 machine
+    it was 26 times slower than comparing against a one-byte prefix. This post explains why
+    and gives you the code to check your own machine.</p>
+
+  <p>I was writing a SQL <code>LIKE</code> kernel in Rust, and one pattern ran far slower
+    than it should have. I narrowed it down to this line, run over a million rows:</p>
+
+  <pre><code>if row[..prefix.len()] == *prefix { hits += 1; }</code></pre>
+
+  <p>With a one-byte prefix like <code>"a"</code>, this takes about 2&nbsp;ns per row. It
+    loads a byte, compares it, and usually fails. With an empty prefix, which matches every
+    row without reading anything, it takes 59&nbsp;ns per row.</p>
+
+  <div class="tbl">
+    <table>
+      <thead>
+        <tr><th>Prefix</th><th class="num">1M rows</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>1 byte</td><td class="num">2.27 ms</td></tr>
+        <tr><td>empty</td><td class="num slow">59.41 ms</td></tr>
+        <tr><td>empty, with an <code>is_empty()</code> check first</td><td class="num">0.00 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Only the Zen&nbsp;5 machine shows this. On an Intel Meteor Lake laptop, both cases take
+    about 2&nbsp;ns per row.</p>
+
+  <p>Empty prefixes come up all the time. The <code>LIKE</code> pattern <code>%abc%</code>
+    splits into a prefix, an infix and a suffix, and both the prefix and the suffix are
+    empty. That's two empty comparisons per row, and they turned a 14&nbsp;ms scan into a
+    103&nbsp;ms one.</p>
+
+  <p>Every program in this post runs as-is on Linux with glibc. You'll only see the effect
+    on a CPU with AVX-512VL and AVX-512BW. I've only tested Zen&nbsp;5. To check what your CPU
+    has:</p>
+
+  <pre data-copy><code>grep -o -w 'avx512vl\|avx512bw' /proc/cpuinfo | sort -u</code></pre>
+
+  <h2 id="empty-to-load">How an empty comparison becomes a memory load</h2>
+
+  <p>Rust's slice equality doesn't special-case length zero. <code>[u8] == [u8]</code>
+    checks that the lengths match and then calls <code>compare_bytes</code>, which becomes a
+    call to <code>bcmp</code>. Comparing two empty slices is still a libc call.</p>
+
+  <p>The second argument is the empty slice's data pointer. An empty <code>Vec&lt;u8&gt;</code>
+    never allocates, so its pointer is a placeholder, the address <code>0x1</code>. The call
+    that actually runs is <code>bcmp(row_ptr, 0x1, 0)</code>.</p>
+
+  <p>On CPUs with AVX-512VL and AVX-512BW, glibc picks an EVEX version of <code>bcmp</code>.
+    For short inputs it does this:</p>
+
+  <pre><code>18060f:  bzhi     %edx,%eax,%eax                 <span class="cm">; len -&gt; bitmask</span>
+180614:  kmovd    %eax,%k2
+180618:  vmovdqu8 (%rsi),%ymm18{%k2}{z}          <span class="cm">; masked 32-byte load</span>
+18061e:  vpcmpnequb (%rdi),%ymm18,%k1{%k2}</code></pre>
+
+  <p>It turns the length into a bitmask and does one masked 32-byte load. That's how it can
+    compare 3 bytes without touching the 29 bytes after them, which it may not own. When the
+    length is zero, the mask is all zeros. The CPU gets a 32-byte load from address
+    <code>0x1</code> with every lane switched off.</p>
+
+  <p>That load is allowed. AVX-512 guarantees that masked-off lanes never fault, and glibc
+    relies on this so it doesn't need separate page-crossing checks. The CPU still has to do
+    the work of keeping that guarantee, and Zen&nbsp;5 does it slowly.</p>
+
+  <h2 id="page-not-pointer">It's the page, not the pointer</h2>
+
+  <p>My first guess was that the address <code>0x1</code> itself was the problem. It isn't.
+    I kept the zero-length <code>bcmp</code> the same and only changed the second
+    pointer:</p>
+
+  <div class="tbl">
+    <table>
+      <thead>
+        <tr><th>Second pointer</th><th class="num">ns per call</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>readable page, load fits inside it</td><td class="num">1.17</td></tr>
+        <tr><td>readable page, 8 bytes before the page end</td><td class="num slow">47.59</td></tr>
+        <tr><td><code>PROT_NONE</code> page</td><td class="num slow">58.95</td></tr>
+        <tr><td>unmapped address <code>0x1000</code></td><td class="num slow">59.14</td></tr>
+        <tr><td>empty <code>Vec</code> placeholder <code>0x1</code></td><td class="num slow">59.21</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>The second row is the interesting one. That pointer is valid, and its page is mapped and
+    readable. It just sits 8 bytes from the end of the page, so the 32-byte window runs past
+    the end of the mapping. What matters is whether the whole window is readable, not whether
+    the pointer is.</p>
+
+  <h3>Try it</h3>
+
+  <p>This C program maps a readable page followed by a <code>PROT_NONE</code> page, then
+    times 20 million zero-length <code>memcmp</code> calls for each kind of second pointer.
+    In glibc, <code>bcmp</code> and <code>memcmp</code> share the same implementation.</p>
+
+  <pre data-copy><code><span class="cm">// page_cross.c: time a zero-length memcmp while moving only its second pointer.
+// Build: gcc -O2 page_cross.c -o page_cross
+// Run:   ./page_cross            (all four cases)
+//        ./page_cross edge       (one case, for perf stat)</span>
+#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+#include &lt;sys/mman.h&gt;
+#include &lt;time.h&gt;
+#include &lt;unistd.h&gt;
+
+#define CALLS 20000000L
+
+<span class="cm">// Calling through a volatile pointer keeps the compiler from
+// seeing len == 0 and deleting the call.</span>
+static int (*volatile cmp)(const void *, const void *, size_t) = memcmp;
+
+static void run(const char *name, const void *a, const void *b) {
+    struct timespec t0, t1;
+    int acc = 0;
+    clock_gettime(CLOCK_MONOTONIC, &amp;t0);
+    for (long i = 0; i &lt; CALLS; i++)
+        acc += cmp(a, b, 0);
+    clock_gettime(CLOCK_MONOTONIC, &amp;t1);
+    double ns = (t1.tv_sec - t0.tv_sec) * 1e9 + (t1.tv_nsec - t0.tv_nsec);
+    printf("%-10s %6.2f ns/call%s\n", name, ns / CALLS, acc ? " (?)" : "");
+}
+
+int main(int argc, char **argv) {
+    long pg = sysconf(_SC_PAGESIZE);
+    <span class="cm">// Two pages: the first readable, the second PROT_NONE.</span>
+    char *p = mmap(NULL, 2 * pg, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    memset(p, 'x', pg);
+    mprotect(p + pg, pg, PROT_NONE);
+
+    const char *only = argc &gt; 1 ? argv[1] : NULL;
+    struct { const char *name; const void *b; } cases[] = {
+        {"inside",   p + 64},        <span class="cm">// 32-byte window fits in the page</span>
+        {"edge",     p + pg - 8},    <span class="cm">// valid pointer, window crosses the page end</span>
+        {"protnone", p + pg},        <span class="cm">// pointer into the PROT_NONE page</span>
+        {"sentinel", (void *)1},     <span class="cm">// what an empty Vec&lt;u8&gt; hands to memcmp</span>
+    };
+    for (int i = 0; i &lt; 4; i++)
+        if (!only || strcmp(only, cases[i].name) == 0)
+            run(cases[i].name, p, cases[i].b);
+}</code></pre>
+
+  <p>Build it, run it, then run it again with glibc's AVX-512 path turned off:</p>
+
+  <pre data-copy><code>gcc -O2 page_cross.c -o page_cross
+./page_cross
+GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX512VL ./page_cross</code></pre>
+
+  <p>Here's what I got on the Zen&nbsp;5 machine:</p>
+
+  <pre><code><span class="cm"># default dispatch</span>
+inside       1.64 ns/call
+edge        <span class="hl">59.32</span> ns/call
+protnone    <span class="hl">46.02</span> ns/call
+sentinel    <span class="hl">45.66</span> ns/call
+
+<span class="cm"># GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX512VL</span>
+inside       1.09 ns/call
+edge         1.10 ns/call
+protnone     1.10 ns/call
+sentinel     1.08 ns/call</code></pre>
+
+  <p>The exact numbers move around between runs. I've seen the slow cases anywhere from 45
+    to 60&nbsp;ns on the same machine, and the order of the three slow rows changes. The gap
+    between <code>inside</code> and the other three is always 30&times; or more. On the
+    Meteor Lake laptop all four cases took between 1.4 and 1.7&nbsp;ns.</p>
+
+  <h2 id="what-the-cpu-does">What the CPU is doing</h2>
+
+  <p>Turning off AVX-512 in glibc's dispatch fixes it. The same binary runs the empty-prefix
+    case in 1.63&nbsp;ms instead of 59.41&nbsp;ms. The Meteor Lake laptop has no AVX-512, so
+    it never takes this path, and it runs the same case in 1.70&nbsp;ms.</p>
+
+  <p>To see what the hardware is doing, I used two Zen performance counters: retired
+    microcode ops and pipeline resyncs. Same binary, 20 million calls, and the only thing that
+    changes is whether the second pointer is mapped:</p>
+
+  <div class="tbl">
+    <table>
+      <thead>
+        <tr><th>Counter</th><th class="num">Mapped</th><th class="num">Unmapped</th><th class="num">Per call</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>instructions</code></td><td class="num">540,291,958</td><td class="num">540,293,675</td><td class="num">same</td></tr>
+        <tr><td><code>cycles</code></td><td class="num">100,533,986</td><td class="num">5,105,620,762</td><td class="num slow">5 &rarr; 255</td></tr>
+        <tr><td><code>ex_ret_ucode_ops</code></td><td class="num">41,583</td><td class="num">320,791,099</td><td class="num slow">+16</td></tr>
+        <tr><td><code>bp_redirects.resync</code></td><td class="num">100</td><td class="num">59,996,861</td><td class="num slow">+3</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Both runs execute the same 540 million instructions, give or take 1,717. One takes 5
+    cycles per call and the other takes 255. The slow one also retires 16 extra microcode ops
+    and has 3 pipeline resyncs on every call.</p>
+
+  <p>That pattern means a microcode assist. Some instructions have rare cases that the fast
+    hardware path doesn't handle, because building circuitry for a rare case isn't worth the
+    chip area. When the CPU hits one, it cancels the instruction, flushes the pipeline, and
+    finishes the operation with a routine stored in microcode ROM. For a masked load, that
+    routine checks the lanes one at a time to see which ones are actually allowed to fault.
+    Intel's patent describes the fallback as performing "individual and sequential memory
+    access operations if an exception occurs during a full width memory access
+    operation."</p>
+
+  <p>A pipeline flush can't overlap with other work, so you pay for it in full on every
+    call. That's why one bad call per row makes the whole scan 26 times slower instead of 20
+    percent slower.</p>
+
+  <h3>Try it</h3>
+
+  <p>You can count the same events with <code>perf stat</code> and the program above.
+    Counting user-space events works with the default <code>perf_event_paranoid=2</code>.
+    Run one case per process so the counts don't mix:</p>
+
+  <pre data-copy><code>perf stat -e cycles,instructions,ex_ret_ucode_ops,bp_redirects.resync ./page_cross inside
+perf stat -e cycles,instructions,ex_ret_ucode_ops,bp_redirects.resync ./page_cross sentinel</code></pre>
+
+  <pre><code>                          inside         sentinel
+cycles               140,269,898    <span class="hl">5,066,702,482</span>
+instructions         380,117,764      380,120,278
+ex_ret_ucode_ops     120,041,504      <span class="hl">440,618,943</span>
+bp_redirects.resync           69       <span class="hl">59,997,609</span></code></pre>
+
+  <p>Divided by 20 million calls, that's 7 &rarr; 253 cycles, 16 more microcode ops and 3
+    more resyncs per call, which matches the table above. This program retires 6 microcode
+    ops per call even in the fast case, so compare the difference between the two columns,
+    not the raw counts. These event names are AMD-specific. Intel CPUs use different
+    ones.</p>
+
+  <h2 id="the-fix">The fix</h2>
+
+  <p>Don't make the call:</p>
+
+  <pre><code>&amp;&amp; (prefix.is_empty() || b[..prefix.len()] == prefix)
+&amp;&amp; (suffix.is_empty() || b[b.len() - suffix.len()..] == suffix)</code></pre>
+
+  <p>Any slice equals an empty slice of the same length, so the guard can't change a result.
+    It took the kernel from 102.9&nbsp;ms to 13.9&nbsp;ms. I measured both back to back in the
+    same session. A later full-suite run had the unpatched version at 104.7&nbsp;ms, which is
+    normal run-to-run noise. Then I benchmarked a few more pattern shapes:</p>
+
+  <div class="tbl">
+    <table>
+      <thead>
+        <tr><th>Pattern (1M rows)</th><th class="num">Before</th><th class="num">After</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>%abc%</code> (prefix and suffix empty)</td><td class="num slow">102.90 ms</td><td class="num">13.93 ms</td></tr>
+        <tr><td><code>%abc%xyz</code> (prefix empty)</td><td class="num slow">59.99 ms</td><td class="num">4.56 ms</td></tr>
+        <tr><td><code>abc%xyz%</code> (suffix empty)</td><td class="num">4.36 ms</td><td class="num">4.43 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>The middle row got the biggest speedup, 13&times;, and that pattern wasn't in the
+    benchmark suite until I went looking for more shapes. The last row has an empty suffix but
+    was never slow. Its prefix <code>"abc"</code> is checked first and fails on all but about
+    1 in 17,576 rows, so <code>&amp;&amp;</code> short-circuits before the empty comparison
+    runs. The cost depends on how many of these calls actually execute, not on how many appear
+    in the code.</p>
+
+  <p>For this kernel, the fix is to check for emptiness once, outside the loop. The more
+    general lesson comes from the 47.59&nbsp;ns row: any masked AVX-512 load whose window
+    reaches into an unreadable page pays this cost. Vectorized loops often use masked loads
+    for their last few elements, so this can show up in code that never calls
+    <code>bcmp</code>.</p>
+
+  <h2 id="prior-work">Prior work and what I didn't check</h2>
+
+  <p>The mechanism itself is documented. Intel's patent
+    <a href="https://patents.google.com/patent/US9396056">Conditional memory fault assist
+    suppression</a> describes the assist, and
+    <a href="https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/9529592">US9529592</a>
+    describes the sequential fallback. Security researchers have used the same timing
+    difference to break KASLR on both Intel and AMD, in
+    <a href="https://arxiv.org/abs/2304.07940">AVX Timing Side-Channel Attacks against ASLR</a>
+    and <a href="https://www.sciencedirect.com/science/article/pii/S0167404823003474">AVX-TSCHA</a>.
+    glibc does this on purpose. The comment in
+    <a href="https://sources.debian.org/src/glibc/2.36-8/sysdeps/x86_64/multiarch/memcmp-evex-movbe.S/"><code>memcmp-evex-movbe.S</code></a>
+    says the mask is there to "avoid having to include page cross logic." That's a reasonable
+    trade-off, and it only costs anything at page boundaries.</p>
+
+  <p>I couldn't find any measurement of this cost on Zen&nbsp;5 for a load with every lane
+    masked off, or any write-up of how ordinary application code ends up triggering it. The
+    closest Rust issues
+    (<a href="https://github.com/rust-lang/rust/issues/92215">#92215</a>,
+    <a href="https://github.com/rust-lang/rust/issues/16913">#16913</a>) are about
+    slice-equality codegen, not this.</p>
+
+  <p>I only did about six searches, so don't read much into that. Someone who ran into this
+    would probably describe it as "glibc memcmp is slow on Ryzen" without knowing the cause,
+    which would make their report hard to find. There are two other gaps. I haven't tested an
+    Intel CPU that has AVX-512, so I don't know whether Intel pays a similar cost. The Meteor
+    Lake result only shows that a CPU without AVX-512 never takes this path. And the decision
+    to use a masked load is glibc's, so a different libc may not show any of this.</p>
+
+  <p>One more thing, because it almost ended the investigation early. My first microbenchmark
+    said the empty comparisons were free, and I believed it. They were free because I had
+    written <code>Vec::new()</code> in the same function as the loop, so LLVM proved the length
+    was zero and deleted both comparisons. I had benchmarked a program that no longer contained
+    the thing I was measuring. If a microbenchmark says something costs nothing, look at the
+    assembly before believing it.</p>
+
+  <h2 id="reproduce">Reproduce it in Rust</h2>
+
+  <p>This program has no dependencies. It times the slow case, a one-byte prefix, and the
+    guarded version from the fix above:</p>
+
+  <pre data-copy><code><span class="cm">// repro.rs
+// Build: rustc -O -C target-cpu=native repro.rs
+// #[inline(never)] matters: if scan is inlined, LLVM sees the empty
+// argument, proves the length is zero, and deletes the comparison.</span>
+use std::time::Instant;
+
+#[inline(never)]
+fn scan(rows: &amp;[&amp;[u8]], prefix: &amp;[u8]) -&gt; usize {
+    rows.iter().filter(|r| r[..prefix.len()] == *prefix).count()
+}
+
+#[inline(never)]
+fn scan_guarded(rows: &amp;[&amp;[u8]], prefix: &amp;[u8]) -&gt; usize {
+    rows.iter()
+        .filter(|r| prefix.is_empty() || r[..prefix.len()] == *prefix)
+        .count()
+}
+
+fn main() {
+    let buf = vec![b'x'; 32];
+    let rows: Vec&lt;&amp;[u8]&gt; = (0..1_000_000).map(|_| &amp;buf[..]).collect();
+
+    let t = Instant::now();
+    let r = scan(&amp;rows, &amp;[]);
+    println!("empty      {:?} {}", t.elapsed(), r);
+
+    let t = Instant::now();
+    let r = scan(&amp;rows, &amp;[b'x']);
+    println!("non-empty  {:?} {}", t.elapsed(), r);
+
+    let t = Instant::now();
+    let r = scan_guarded(&amp;rows, &amp;[]);
+    println!("guarded    {:?} {}", t.elapsed(), r);
+}</code></pre>
+
+  <pre data-copy><code>rustc -O -C target-cpu=native repro.rs
+./repro
+GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX512VL ./repro</code></pre>
+
+  <p>On the Zen&nbsp;5 machine, the comparison that reads no bytes is about 50 times slower
+    than the one that reads one byte:</p>
+
+  <pre><code>empty      <span class="hl">44.162723ms</span> 1000000
+non-empty  905.189µs 1000000
+guarded    20ns 1000000</code></pre>
+
+  <p>The guarded version takes 20&nbsp;ns because the loop is gone. Once the emptiness check
+    is there, LLVM can hoist it out of the loop, and the function only has to return the row
+    count. The same binary with AVX-512 dispatch turned off, and the same source on the Meteor
+    Lake laptop, show no gap:</p>
+
+  <div class="tbl">
+    <table>
+      <thead>
+        <tr><th>Configuration</th><th class="num">Empty</th><th class="num">1 byte</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Zen 5, default dispatch</td><td class="num slow">44.16 ms</td><td class="num">0.91 ms</td></tr>
+        <tr><td>Zen 5, AVX-512 dispatch off</td><td class="num">1.09 ms</td><td class="num">1.27 ms</td></tr>
+        <tr><td>Meteor Lake (no AVX-512)</td><td class="num">2.39 ms</td><td class="num">1.74 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="aside">Any zero-length slice ends up with the same placeholder pointer. An empty
+    <code>Vec</code>, the literal <code>&amp;[]</code> and <code>b""</code> all have a data
+    pointer of <code>0x1</code>. The exception is slicing an existing allocation down to length
+    zero. <code>&amp;buf[..0]</code> keeps its parent's real, mapped address and doesn't hit
+    the slowdown.</p>
+
+  <footer>
+    Measured on an AMD Ryzen 7 9700X (Zen 5) and an Intel Core Ultra 7 155H (Meteor Lake),
+    both on Arch Linux with glibc. The two sample programs above were run on both machines
+    exactly as printed, and the outputs shown are from those runs.
+  </footer>
+
+</article>
+
+<script>
+  (function () {
+    function select(el) {
+      var r = document.createRange();
+      r.selectNodeContents(el);
+      var s = window.getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+    }
+    document.querySelectorAll("pre[data-copy]").forEach(function (pre) {
+      var box = document.createElement("div");
+      box.className = "codebox";
+      pre.parentNode.insertBefore(box, pre);
+      box.appendChild(pre);
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "copy";
+      b.textContent = "Copy";
+      b.addEventListener("click", function () {
+        var done = function () {
+          b.textContent = "Copied";
+          setTimeout(function () { b.textContent = "Copy"; }, 1500);
+        };
+        try {
+          navigator.clipboard.writeText(pre.innerText).then(done, function () { select(pre); });
+        } catch (e) { select(pre); }
+      });
+      box.appendChild(b);
+    });
+  })();
+</script>
+
+</body></html>
